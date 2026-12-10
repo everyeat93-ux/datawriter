@@ -5,10 +5,10 @@
 
 const HolidayPayCalculator = {
   // 2026년 법정 기준 최저임금
-  MINIMUM_HOURLY_WAGE_2026: 10030,
+  MINIMUM_HOURLY_WAGE_2026: 10320,
 
   calculate({
-    hourlyWage = 10030,
+    hourlyWage = HolidayPayCalculator.MINIMUM_HOURLY_WAGE_2026,
     dailyHours = 5,
     daysPerWeek = 4,
     taxType = 'four_major' // 'four_major' | 'freelancer_3_3' | 'employment_only' | 'none'

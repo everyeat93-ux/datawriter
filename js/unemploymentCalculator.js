@@ -9,12 +9,12 @@ const UnemploymentCalculator = (() => {
 
   // 2026년 고용보험 법정 기준 상수
   const CONSTANTS = {
-    // 1일 구직급여 상한액: 66,000원
-    MAX_DAILY_BENEFIT: 66000,
+    // 1일 구직급여 상한액: 68,100원
+    MAX_DAILY_BENEFIT: 68100,
 
     // 2026년 최저시급 기반 하한액 (최저임금의 80% × 1일 8시간)
-    // 2026 최저임금 기준 1일 하한액: 약 64,192원 (보건복지/고용노동 고시)
-    MIN_DAILY_BENEFIT: 64192,
+    // 2026 최저임금 기준 1일 하한액: 66,048원 (10,320원 × 80% × 8시간)
+    MIN_DAILY_BENEFIT: 66048,
 
     // 구직급여 지급 비율: 평균임금의 60%
     BENEFIT_RATE: 0.60,
@@ -56,7 +56,7 @@ const UnemploymentCalculator = (() => {
     // 1일 급여의 60%
     let calculatedDaily = avgDailyWage * CONSTANTS.BENEFIT_RATE;
 
-    // 근무시간 비례 하한액 (8시간 기준 약 64,192원)
+    // 근무시간 비례 하한액 (8시간 기준 66,048원)
     const minBenefit = won(CONSTANTS.MIN_DAILY_BENEFIT * (hours / 8));
     const maxBenefit = CONSTANTS.MAX_DAILY_BENEFIT;
 

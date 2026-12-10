@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
     rAvgWage.textContent = won(res.avgDailyWage);
 
     if (res.isCapped) {
-      rCapStatus.textContent = '상한액 적용 (66,000원)';
+      rCapStatus.textContent = `상한액 적용 (${won(UC.CONSTANTS.MAX_DAILY_BENEFIT)})`;
       rCapStatus.style.color = 'var(--brand)';
     } else if (res.isFloor) {
       rCapStatus.textContent = '하한액 적용 (최저임금 80%)';
