@@ -1,5 +1,5 @@
 /**
- * 2026 대한민국 실업급여(구직급여) 모의 계산 모듈
+ * 2026·2027 대한민국 실업급여(구직급여) 모의 계산 모듈
  * 고용보험법 제46조(구직급여일액), 제50조(소정급여일수) 반영
  * datawriter.co.kr
  */
@@ -18,6 +18,21 @@ const UnemploymentCalculator = (() => {
 
     // 구직급여 지급 비율: 평균임금의 60%
     BENEFIT_RATE: 0.60,
+  };
+
+  const RATES = {
+    2026: { minPerHour: 8256, maxCents: 6810000 },
+    2027: { minPerHour: 8560, maxCents: 7056864 }
+  };
+  const parseYear = (value) => {
+    const year = Number(value);
+    if (!Object.prototype.hasOwnProperty.call(RATES, year)) throw new RangeError('2026년 또는 2027년 이직연도를 선택하세요.');
+    return year;
+  };
+  const parseWorkingHours = (value) => {
+    const hours = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+    if (!Number.isInteger(hours) || hours < 1 || hours > 8) throw new RangeError('1일 소정근로시간은 1~8 범주를 선택해야 합니다.');
+    return hours;
   };
 
   /**
@@ -47,35 +62,26 @@ const UnemploymentCalculator = (() => {
    * @param {number} monthlyAvgWage - 퇴직 전 3개월 월 평균임금 (원)
    * @param {number} [dailyWorkingHours=8] - 1일 소정근로시간 (기본 8시간)
    */
-  const calcDailyBenefit = (monthlyAvgWage, dailyWorkingHours = 8) => {
-    const hours = Math.min(8, Math.max(4, Number(dailyWorkingHours) || 8));
-    
-    // 1일 평균임금 (월급 / 30일)
-    const avgDailyWage = Math.max(0, monthlyAvgWage) / 30;
-
-    // 1일 급여의 60%
-    let calculatedDaily = avgDailyWage * CONSTANTS.BENEFIT_RATE;
-
-    // 근무시간 비례 하한액 (8시간 기준 66,048원)
-    const minBenefit = won(CONSTANTS.MIN_DAILY_BENEFIT * (hours / 8));
-    const maxBenefit = CONSTANTS.MAX_DAILY_BENEFIT;
-
-    // 상한액 및 하한액 판정
-    let finalDaily = calculatedDaily;
-    if (finalDaily > maxBenefit) {
-      finalDaily = maxBenefit;
-    } else if (finalDaily < minBenefit) {
-      finalDaily = minBenefit;
-    }
-
+  const calcDailyBenefit = (monthlyAvgWage, dailyWorkingHours = 8, separationYear = 2026) => {
+    const hours = parseWorkingHours(dailyWorkingHours);
+    const year = parseYear(separationYear);
+    const rates = RATES[year];
+    const monthly = Math.max(0, Number(monthlyAvgWage) || 0);
+    const avgDailyWage = monthly / 30;
+    // 월급 / 30 × 60% × 100 = 월급 × 2; 원 미만 보존.
+    const calculatedCents = Math.round(monthly * 2);
+    const minCents = rates.minPerHour * hours * 100;
+    const boundedCents = Math.min(rates.maxCents, Math.max(minCents, calculatedCents));
+    const payableCents = year === 2026 ? Math.round(boundedCents / 100) * 100 : boundedCents;
     return {
       avgDailyWage: won(avgDailyWage),
-      rawBenefit: won(calculatedDaily),
-      dailyBenefit: won(finalDaily),
-      isCapped: calculatedDaily >= maxBenefit,
-      isFloor: calculatedDaily <= minBenefit,
-      minBenefit,
-      maxBenefit
+      rawBenefit: won(calculatedCents / 100),
+      dailyBenefit: Math.floor(payableCents / 100),
+      dailyBenefitCents: payableCents,
+      isCapped: calculatedCents >= rates.maxCents,
+      isFloor: calculatedCents <= minCents,
+      minBenefit: minCents / 100,
+      maxBenefit: Math.floor(rates.maxCents / 100)
     };
   };
 
@@ -90,27 +96,27 @@ const UnemploymentCalculator = (() => {
    */
   const calculate = (params) => {
     const age = Number(params.age) || 35;
-    const hours = Number(params.dailyWorkingHours) || 8;
+    const hours = parseWorkingHours(params.dailyWorkingHours === undefined ? 8 : params.dailyWorkingHours);
+    const separationYear = parseYear(params.separationYear === undefined ? 2026 : params.separationYear);
     const periodKey = params.insuredPeriod || '1to3';
     const isDisabled = Boolean(params.isDisabled);
 
     const benefitDays = calcBenefitDays(age, periodKey, isDisabled);
-    const dailyInfo = calcDailyBenefit(params.monthlyWage, hours);
+    const dailyInfo = calcDailyBenefit(params.monthlyWage, hours, separationYear);
 
     // 총 예상 수급액
-    const totalBenefit = dailyInfo.dailyBenefit * benefitDays;
+    const totalBenefit = Math.floor(dailyInfo.dailyBenefitCents * benefitDays / 100);
 
     // 월 환산액 (30일 기준)
-    const monthlyBenefit = dailyInfo.dailyBenefit * 30;
+    const monthlyBenefit = Math.floor(dailyInfo.dailyBenefitCents * 30 / 100);
 
     // 수급 기간 (개월 수)
     const months = (benefitDays / 30).toFixed(1);
 
-    // 조기재취업수당 예상액 (소정급여일수 1/2 이상 남기고 재취업 시 잔여일수 50% 지급)
-    const earlyReemploymentAllowance = won((totalBenefit / 2) * 0.5);
-
     return {
       age,
+      separationYear,
+      maxBenefit: dailyInfo.maxBenefit,
       dailyWorkingHours: hours,
       benefitDays,
       months,
@@ -119,8 +125,7 @@ const UnemploymentCalculator = (() => {
       totalBenefit,
       avgDailyWage: dailyInfo.avgDailyWage,
       isCapped: dailyInfo.isCapped,
-      isFloor: dailyInfo.isFloor,
-      earlyReemploymentAllowance
+      isFloor: dailyInfo.isFloor
     };
   };
 
