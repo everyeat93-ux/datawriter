@@ -6,6 +6,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const wageHint = $('wage-hint');
   const wageChips = $('wage-chips');
   const ageInput = $('age-input');
+  const yearSelect = $('separation-year');
+  const rYear = $('r-year');
   const workHoursSelect = $('work-hours');
   const periodSelect = $('period-select');
   const disabledCheck = $('disabled-check');
@@ -15,7 +17,6 @@ document.addEventListener('DOMContentLoaded', () => {
   const rTotalBenefit = $('r-total-benefit');
   const rDays = $('r-days');
   const rMonthly = $('r-monthly');
-  const rEarly = $('r-early');
   const rDaily = $('r-daily');
   const rMonthlyTable = $('r-monthly-table');
   const rDaysTable = $('r-days-table');
@@ -34,18 +35,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const wage = digits(wageInput.value);
     wageHint.textContent = UC.formatKoreanWon(wage);
 
+    if (!yearSelect.reportValidity() || !workHoursSelect.reportValidity()) return;
     const res = UC.calculate({
+      separationYear: yearSelect.value,
       monthlyWage: wage,
       age: Number(ageInput.value) || 35,
-      dailyWorkingHours: Number(workHoursSelect.value) || 8,
+      dailyWorkingHours: workHoursSelect.value,
       insuredPeriod: periodSelect.value,
       isDisabled: disabledCheck.checked
     });
 
+    rYear.textContent = `${res.separationYear}년 이직자`;
     rTotalBenefit.textContent = UC.formatWon(res.totalBenefit);
     rDays.textContent = `${res.benefitDays}일 (약 ${res.months}개월)`;
     rMonthly.textContent = won(res.monthlyBenefit);
-    rEarly.textContent = won(res.earlyReemploymentAllowance);
 
     rDaily.textContent = won(res.dailyBenefit);
     rMonthlyTable.textContent = won(res.monthlyBenefit);
@@ -53,7 +56,7 @@ document.addEventListener('DOMContentLoaded', () => {
     rAvgWage.textContent = won(res.avgDailyWage);
 
     if (res.isCapped) {
-      rCapStatus.textContent = `상한액 적용 (${won(UC.CONSTANTS.MAX_DAILY_BENEFIT)})`;
+      rCapStatus.textContent = `상한액 적용 (${won(res.maxBenefit)})`;
       rCapStatus.style.color = 'var(--brand)';
     } else if (res.isFloor) {
       rCapStatus.textContent = '하한액 적용 (최저임금 80%)';
@@ -67,12 +70,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function summaryText() {
-    return `[2026 실업급여 모의계산 결과 - 데이터라이터]\n` +
+    return `[${rYear.textContent} 실업급여 모의계산 결과 - 데이터라이터]\n` +
       `지급기간: ${rDays.textContent}\n` +
       `1일 구직급여액: ${rDaily.textContent}\n` +
-      `월 예상액: ${rMonthly.textContent}\n` +
+      `30일 환산액: ${rMonthly.textContent}\n` +
       `총 예상 수급액: ${rTotalBenefit.textContent}원\n` +
-      `[수령 팁] 조기재취업수당: 최대 ${rEarly.textContent}\n${location.origin}${location.pathname}`;
+      `${location.origin}${location.pathname}`;
   }
 
   function toast(msg) {
@@ -99,7 +102,7 @@ document.addEventListener('DOMContentLoaded', () => {
     calculate();
   });
 
-  [ageInput, workHoursSelect, periodSelect, disabledCheck].forEach((el) => {
+  [yearSelect, ageInput, workHoursSelect, periodSelect, disabledCheck].forEach((el) => {
     el.addEventListener('change', calculate);
     el.addEventListener('input', calculate);
   });
