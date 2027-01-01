@@ -6,13 +6,19 @@
 const HolidayPayCalculator = {
   // 2026년 법정 기준 최저임금
   MINIMUM_HOURLY_WAGE_2026: 10320,
+  MINIMUM_HOURLY_WAGE_2027: 10700,
 
   calculate({
-    hourlyWage = HolidayPayCalculator.MINIMUM_HOURLY_WAGE_2026,
+    year = 2026,
+    hourlyWage = Number(year) === 2027 ? HolidayPayCalculator.MINIMUM_HOURLY_WAGE_2027 : HolidayPayCalculator.MINIMUM_HOURLY_WAGE_2026,
     dailyHours = 5,
     daysPerWeek = 4,
     taxType = 'four_major' // 'four_major' | 'freelancer_3_3' | 'employment_only' | 'none'
   }) {
+    year = Number(year);
+    if (year !== 2026 && year !== 2027) throw new RangeError('2026년 또는 2027년을 선택하세요.');
+    // 2027 공제 요율 미검증: 세전 모드만 제공.
+    if (year === 2027) taxType = 'none';
     const weeklyHours = dailyHours * daysPerWeek;
     const isEligible = weeklyHours >= 15; // 주 15시간 이상 근무 시 지급 대상
 
@@ -76,6 +82,7 @@ const HolidayPayCalculator = {
     const monthlyNetPay = Math.max(0, monthlyTotalGross - deductions.totalDeduction);
 
     return {
+      year,
       hourlyWage,
       dailyHours,
       daysPerWeek,
