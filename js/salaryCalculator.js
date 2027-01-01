@@ -1,101 +1,59 @@
-/**
- * 2026 대한민국 연봉 실수령액 정밀 계산 모듈 (SalaryCalculator)
- * datawriter.co.kr
- * 
- * - 2026년 기준 4대 사회보험 요율 완벽 반영
- * - 국세청 근로소득 간이세액표 및 소득세법 누진세율 적용
- * - 비과세 식대(20만원), 부양가족, 20세 이하 자녀 세액공제, 소득세 원천징수율(80/100/120%) 지원
+/** 2027년 1~6월 일반 직장가입자 급여 모의계산.
+ * 4대보험: 국민연금공단·건강보험공단·고용노동부 공식 기준.
+ * 원천징수: 현행 근로소득 간이세액표(2026-02-27 개정).
+ * 실제 신고 보수, 가입 자격·감면, 상여, 정산 등은 반영하지 않음.
  */
-
 const SalaryCalculator = (() => {
-  // 2026년 요율 상수 정의
-  // ※ 요율은 매년 고시로 바뀌므로 이 블록만 갱신하면 사이트 전체에 반영됩니다.
   const RATES = {
-    // 국민연금: 2026년 연금개혁으로 총 9.5% → 근로자 4.75%
-    // 기준소득월액 상한 6,590,000원 / 하한 410,000원 (2026.7.1 ~ 2027.6.30 적용, 매년 7월 갱신)
-    PENSION_RATE: 0.0475,
+    PENSION_RATE: 0.05,
     PENSION_MIN_INCOME: 410000,
-    PENSION_MAX_INCOME: 6590000,
-
-    // 건강보험: 2026년 총 7.19% → 근로자 3.595%
+    PENSION_MAX_INCOME: 6590000, // 2026.7.1~2027.6.30
     HEALTH_RATE: 0.03595,
-
-    // 장기요양보험: 소득 대비 0.9448% = 건강보험료의 약 13.14%
-    LONGTERM_CARE_RATE: 0.1314,
-
-    // 고용보험: 0.9%
-    EMPLOYMENT_RATE: 0.009,
-
-    // 기본 비과세 식대 한도 (월 200,000원)
-    DEFAULT_NON_TAXABLE: 200000,
+    HEALTH_MIN_EMPLOYEE: 10080,
+    HEALTH_MAX_EMPLOYEE: 4715790,
+    LONGTERM_CARE_RATE: 0.009994 / 0.0719,
+    EMPLOYMENT_RATE: 0.01,
+    DEFAULT_NON_TAXABLE: 200000
   };
+  const floor10 = (n) => Math.floor(Math.max(0, n) / 10 + 1e-9) * 10;
+  const table = typeof SalaryWithholdingTable !== 'undefined' ? SalaryWithholdingTable :
+    (typeof require === 'function' ? require('./salaryWithholdingTable.js') : null);
+  if (!table || table.length !== 647) throw new Error('근로소득 간이세액표를 불러오지 못했습니다.');
 
-  /**
-   * 10원 단위 절사 (원단위 내림)
-   */
-  const floor10 = (val) => Math.floor(Math.max(0, val) / 10) * 10;
-
-  /**
-   * 근로소득공제 계산 (연간 기준)
-   */
-  const calcEarnedIncomeDeduction = (grossAnnual) => {
-    if (grossAnnual <= 5000000) {
-      return grossAnnual * 0.7;
-    } else if (grossAnnual <= 15000000) {
-      return 3500000 + (grossAnnual - 5000000) * 0.4;
-    } else if (grossAnnual <= 45000000) {
-      return 7500000 + (grossAnnual - 15000000) * 0.15;
-    } else if (grossAnnual <= 100000000) {
-      return 12000000 + (grossAnnual - 45000000) * 0.05;
-    } else {
-      return 14750000 + (grossAnnual - 100000000) * 0.02;
+  function findTaxRow(monthlyTaxable) {
+    const thousand = monthlyTaxable / 1000;
+    if (thousand < 770) return null;
+    if (thousand >= 10000) return table[table.length - 1];
+    let lo = 0, hi = table.length - 2;
+    while (lo <= hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      const row = table[mid];
+      if (thousand < row[0]) hi = mid - 1;
+      else if (thousand >= row[1]) lo = mid + 1;
+      else return row;
     }
-  };
+    throw new Error('간이세액표 구간을 찾을 수 없습니다.');
+  }
 
-  /**
-   * 종합소득 기본세율 계산 (누진공제 적용)
-   */
-  const calcBasicTax = (taxBase) => {
-    if (taxBase <= 14000000) {
-      return taxBase * 0.06;
-    } else if (taxBase <= 50000000) {
-      return 840000 + (taxBase - 14000000) * 0.15;
-    } else if (taxBase <= 88000000) {
-      return 6240000 + (taxBase - 50000000) * 0.24;
-    } else if (taxBase <= 150000000) {
-      return 15360000 + (taxBase - 88000000) * 0.35;
-    } else if (taxBase <= 300000000) {
-      return 37060000 + (taxBase - 150000000) * 0.38;
-    } else if (taxBase <= 500000000) {
-      return 94060000 + (taxBase - 300000000) * 0.40;
-    } else if (taxBase <= 1000000000) {
-      return 174060000 + (taxBase - 500000000) * 0.42;
-    } else {
-      return 384060000 + (taxBase - 1000000000) * 0.45;
+  function withholdingTax(monthlyTaxable, dependents, children, taxRateRatio) {
+    const row = findTaxRow(monthlyTaxable);
+    if (!row) return 0;
+    const family = Math.min(11, Math.max(1, Math.floor(dependents)));
+    let tax = row[family + 1];
+    if (monthlyTaxable > 10000000) {
+      const m = monthlyTaxable;
+      if (m <= 14000000) tax += (m - 10000000) * 0.343 + 25000;
+      else if (m <= 28000000) tax += 1397000 + (m - 14000000) * 0.3724;
+      else if (m <= 30000000) tax += 6610600 + (m - 28000000) * 0.392;
+      else if (m <= 45000000) tax += 7394600 + (m - 30000000) * 0.40;
+      else if (m <= 87000000) tax += 13394600 + (m - 45000000) * 0.42;
+      else tax += 31034600 + (m - 87000000) * 0.45;
     }
-  };
-
-  /**
-   * 근로소득세액공제 계산
-   */
-  const calcTaxCredit = (calcTax, annualSalary) => {
-    let credit = 0;
-    if (calcTax <= 1300000) {
-      credit = calcTax * 0.55;
-    } else {
-      credit = 715000 + (calcTax - 1300000) * 0.30;
-    }
-
-    // 한도액 계산
-    let limit = 740000;
-    if (annualSalary > 70000000) {
-      limit = Math.max(500000, 660000 - (annualSalary - 70000000) * 0.5);
-    } else if (annualSalary > 33000000) {
-      limit = Math.max(660000, 740000 - (annualSalary - 33000000) * 0.008);
-    }
-
-    return Math.min(credit, limit);
-  };
+    if (dependents > 11) tax -= (row[11] - row[12]) * (dependents - 11);
+    const childCredit = children === 1 ? 20830 : children === 2 ? 45830 : children > 2 ? 45830 + (children - 2) * 33330 : 0;
+    const amount = floor10(Math.max(0, tax - childCredit) * taxRateRatio);
+    return amount < 1000 ? 0 : amount;
+  }
 
   /**
    * 연봉 실수령액 통합 계산 함수
@@ -115,67 +73,32 @@ const SalaryCalculator = (() => {
     const divisor = severanceIncluded ? 13 : 12;
     const monthlyGross = Math.floor(rawAnnual / divisor);
 
-    const nonTaxableMonthly = Math.max(0, Number(options.nonTaxableMonthly ?? RATES.DEFAULT_NON_TAXABLE));
-    const dependents = Math.max(1, Number(options.dependents) || 1);
-    const children = Math.max(0, Number(options.children) || 0);
-    const taxRateRatio = (Number(options.taxRatePercent) || 100) / 100;
+    const nonTaxableMonthly = Math.min(monthlyGross, Math.max(0, Number(options.nonTaxableMonthly ?? RATES.DEFAULT_NON_TAXABLE) || 0));
+    const dependents = Math.max(1, Math.floor(Number(options.dependents) || 1));
+    const children = Math.min(dependents - 1, Math.max(0, Math.floor(Number(options.children) || 0)));
+    const taxRateRatio = ([80, 100, 120].includes(Number(options.taxRatePercent)) ? Number(options.taxRatePercent) : 100) / 100;
 
     // 과세 대상 월 급여
     const monthlyTaxable = Math.max(0, monthlyGross - nonTaxableMonthly);
 
     // 1. 국민연금 (상/하한선 적용)
-    let pensionBase = monthlyTaxable;
-    if (pensionBase > RATES.PENSION_MAX_INCOME) pensionBase = RATES.PENSION_MAX_INCOME;
-    if (pensionBase < RATES.PENSION_MIN_INCOME && pensionBase > 0) pensionBase = RATES.PENSION_MIN_INCOME;
+    let pensionBase = monthlyTaxable > 0 ? Math.min(RATES.PENSION_MAX_INCOME, Math.max(RATES.PENSION_MIN_INCOME, Math.floor(monthlyTaxable / 1000) * 1000)) : 0;
     const nationalPension = floor10(pensionBase * RATES.PENSION_RATE);
 
     // 2. 건강보험
-    const healthInsurance = floor10(monthlyTaxable * RATES.HEALTH_RATE);
+    const healthInsurance = monthlyTaxable > 0 ? Math.max(RATES.HEALTH_MIN_EMPLOYEE, Math.min(RATES.HEALTH_MAX_EMPLOYEE, floor10(monthlyTaxable * RATES.HEALTH_RATE))) : 0;
 
-    // 3. 장기요양보험 (건강보험료의 12.95%)
+    // 3. 장기요양보험 (건강보험료 × 0.9994 / 7.19)
     const longTermCare = floor10(healthInsurance * RATES.LONGTERM_CARE_RATE);
 
-    // 4. 고용보험 (0.9%)
+    // 4. 고용보험 (1.0%)
     const employmentInsurance = floor10(monthlyTaxable * RATES.EMPLOYMENT_RATE);
 
     // 4대 보험 합계
     const totalSocialInsurance = nationalPension + healthInsurance + longTermCare + employmentInsurance;
 
-    // 5. 근로소득세 계산 (연간 환산 후 소득공제 및 세액공제 적용)
-    const annualTaxable = monthlyTaxable * 12;
-    const earnedIncomeDeduction = calcEarnedIncomeDeduction(annualTaxable);
-    
-    // 인적공제: 1인당 150만원
-    const personalDeduction = dependents * 1500000;
-    
-    // 연금보험료 공제 (국민연금 전액 공제)
-    const pensionDeduction = nationalPension * 12;
-
-    // 특별소득공제 (건강보험, 고용보험 + 표준특별세액공제 근사치)
-    const healthAndEmployDeduction = (healthInsurance + longTermCare + employmentInsurance) * 12;
-    
-    // 과세표준 산출
-    const taxBase = Math.max(0, annualTaxable - earnedIncomeDeduction - personalDeduction - pensionDeduction - healthAndEmployDeduction);
-
-    // 산출세액
-    const calcTax = calcBasicTax(taxBase);
-
-    // 세액공제 (근로소득세액공제 + 자녀세액공제 + 표준세액공제)
-    const incomeTaxCredit = calcTaxCredit(calcTax, annualTaxable);
-    
-    // 자녀 세액공제: 1명 15만, 2명 35만, 3명 이상 35만 + (초과수*30만)
-    let childCredit = 0;
-    if (children === 1) childCredit = 150000;
-    else if (children === 2) childCredit = 350000;
-    else if (children > 2) childCredit = 350000 + (children - 2) * 300000;
-
-    const standardCredit = 130000; // 표준세액공제
-
-    // 최종 연간 결정세액
-    const annualIncomeTax = Math.max(0, calcTax - incomeTaxCredit - childCredit - standardCredit);
-
-    // 월 근로소득세 (원천징수비율 적용 후 10원 단위 절사)
-    const monthlyIncomeTax = floor10((annualIncomeTax / 12) * taxRateRatio);
+    // 5. 근로소득세: 연간 추정공식 대신 현행 간이세액표
+    const monthlyIncomeTax = withholdingTax(monthlyTaxable, dependents, children, taxRateRatio);
 
     // 6. 지방소득세 (근로소득세의 10%)
     const localIncomeTax = floor10(monthlyIncomeTax * 0.1);
@@ -283,7 +206,8 @@ const SalaryCalculator = (() => {
     calculate,
     formatWon,
     formatKoreanWon,
-    generateSalaryTable
+    generateSalaryTable,
+    withholdingTax
   };
 })();
 
