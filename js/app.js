@@ -41,6 +41,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('mode-annual').setAttribute('aria-selected', mode === 'annual');
     $('mode-monthly').setAttribute('aria-selected', mode === 'monthly');
     $('salary-label').textContent = mode === 'annual' ? '연봉 (세전)' : '월급 (세전)';
+    $('severance').disabled = mode === 'monthly';
     amount = mode === 'annual' ? 50000000 : 4000000;
     syncInput();
     renderChips();
@@ -54,7 +55,7 @@ document.addEventListener('DOMContentLoaded', () => {
       nonTaxableMonthly: digits($('nontax').value),
       dependents: Number($('dependents').value),
       children: Number($('children').value),
-      severanceIncluded: $('severance').value === 'included',
+      severanceIncluded: mode === 'annual' && $('severance').value === 'included',
       taxRatePercent: Number($('taxrate').value),
     });
 
@@ -98,8 +99,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function summaryText() {
     const label = mode === 'annual' ? '연봉' : '월급';
-    return `${label} ${SC.formatKoreanWon(amount)} 기준 월 실수령액은 ${$('r-net').textContent}원입니다.\n` +
-      `(공제 ${$('r-ded').textContent} / 2026년 요율)\n${location.origin}${location.pathname}`;
+    return `${label} ${SC.formatKoreanWon(amount)} 기준 월 예상 실수령액은 ${$('r-net').textContent}원입니다.\n` +
+      `(공제 ${$('r-ded').textContent} / 2027년 1~6월 기준, 모의계산)\n${location.origin}${location.pathname}`;
   }
 
   function toast(msg) {
@@ -135,6 +136,14 @@ document.addEventListener('DOMContentLoaded', () => {
     calculate();
   });
 
+  function syncChildren() {
+    const max = Number($('dependents').value) - 1;
+    const current = Math.min(max, Number($('children').value) || 0);
+    $('children').innerHTML = Array.from({length: max + 1}, (_, i) =>
+      '<option value="' + i + '">' + (i ? i + '명' : '없음') + '</option>').join('');
+    $('children').value = String(current);
+  }
+  $('dependents').addEventListener('change', syncChildren);
   ['severance', 'dependents', 'children', 'taxrate'].forEach((id) =>
     $(id).addEventListener('change', calculate)
   );
@@ -158,6 +167,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
+  syncChildren();
   renderChips();
   renderTable();
   syncInput();
